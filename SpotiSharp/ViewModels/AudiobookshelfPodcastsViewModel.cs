@@ -95,6 +95,16 @@ public class AudiobookshelfPodcastsViewModel : BaseViewModel
         {
             if (_nowPlaying == null) return true;
 
+            // Something else (a Spotify track started in-app, via NotifySpotifyPlaybackStarting) has
+            // taken the player bar back from AudioBookshelf - stop re-asserting AB state over it every
+            // tick, or the bar would flash the new track and then snap straight back to this episode.
+            if (!PlayerBarViewModel.Instance.IsPodcastSource)
+            {
+                _nowPlaying = null;
+                _pollingStarted = false;
+                return false;
+            }
+
             var isPlaying = AudiobookshelfPlaybackCommands.GetIsPlaying?.Invoke() ?? false;
             var positionMs = AudiobookshelfPlaybackCommands.GetPositionMs?.Invoke() ?? 0;
             PlayerBarViewModel.Instance.ApplyAudiobookshelfState(_nowPlaying.EpisodeId, _nowPlaying.EpisodeName, _nowPlaying.ShowCoverUrl, isPlaying, positionMs, _nowPlaying.DurationMs);
