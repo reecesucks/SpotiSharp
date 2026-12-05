@@ -350,6 +350,14 @@ public class PlayerBarViewModel : BaseViewModel
             var positionMs = Models.AudiobookshelfPlaybackCommands.GetPositionMs?.Invoke() ?? ProgressMs;
             var durationMs = Models.AudiobookshelfPlaybackCommands.GetDurationMs?.Invoke() ?? DurationMs;
             UpdateProgress(positionMs, durationMs);
+
+            // Toggling play/pause from the lock-screen/notification controls calls straight into
+            // ExoPlayer (AudiobookshelfPlayer.Play/Pause) without telling this view model, so without
+            // this the bar keeps showing whatever IsPlaying was before that tap. GetPlayWhenReady
+            // rather than GetIsPlaying - the latter also goes false while merely buffering, which
+            // would otherwise flash the bar to "paused" mid-stream.
+            var playWhenReady = Models.AudiobookshelfPlaybackCommands.GetPlayWhenReady?.Invoke();
+            if (playWhenReady.HasValue) ApplyIsPlaying(playWhenReady.Value);
             return;
         }
 
