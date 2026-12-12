@@ -22,9 +22,18 @@ internal class AudiobookshelfPlaybackService : MediaSessionService
     private const string ChannelId = "spotisharp_audiobookshelf";
     private const string ActionTogglePlayPause = "com.companyname.spotisharp.audiobookshelf.TOGGLE_PLAY_PAUSE";
 
+    // The running service, so the static notification helpers below can move it between its own
+    // notification and the radio's widget.
+    private static AudiobookshelfPlaybackService? _instance;
+    private static bool _showingRadioWidget;
+
+    /// <summary>True while this service's foreground notification is the radio's widget rather than its own.</summary>
+    internal static bool IsShowingRadioWidget => _instance != null && _showingRadioWidget;
+
     public override void OnCreate()
     {
         base.OnCreate();
+        _instance = this;
         DiagnosticLog.Write("[Audiobookshelf] playback service started");
     }
 
@@ -44,15 +53,66 @@ internal class AudiobookshelfPlaybackService : MediaSessionService
             return StartCommandResult.Sticky;
         }
 
-        StartForeground(NotificationId, BuildNotification(global::Android.App.Application.Context));
+        RefreshForeground();
         return base.OnStartCommand(intent, flags, startId);
+    }
+
+    /// <summary>Puts the right notification on this service: the radio's widget while a radio is
+    /// running (so a podcast segment doesn't add a second media notification beside it), otherwise its
+    /// own podcast notification. Switching ids makes Android drop the old one - except the radio widget
+    /// while a radio service still holds it, which is exactly what should stay.</summary>
+    internal static void RefreshForeground()
+    {
+        void Apply()
+        {
+            var service = _instance;
+            if (service == null) return;
+
+            try
+            {
+                if (RadioMediaWidget.IsRadioActive)
+                {
+                    service.StartForeground(RadioMediaWidget.NotificationId, RadioMediaWidget.BuildNotification());
+                    _showingRadioWidget = true;
+                }
+                else
+                {
+                    service.StartForeground(NotificationId, BuildNotification(global::Android.App.Application.Context));
+                    _showingRadioWidget = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Write($"[Audiobookshelf] couldn't update the playback notification: {ex.Message}");
+            }
+        }
+
+        if (MainThread.IsMainThread) Apply();
+        else MainThread.BeginInvokeOnMainThread(Apply);
     }
 
     /// <summary>Rebuilds and reposts the notification so its play/pause icon reflects current
     /// playback state. Safe to call even if the service isn't running - NotificationManagerCompat.Notify
-    /// is a no-op if there's nothing to update onto.</summary>
+    /// is a no-op if there's nothing to update onto. While a radio is running the radio's widget is
+    /// refreshed instead.</summary>
     internal static void UpdateNotification()
     {
+        bool radioActive = RadioMediaWidget.IsRadioActive;
+        if (radioActive && IsShowingRadioWidget)
+        {
+            Task.Run(() => RadioMediaWidget.Refresh(force: true));
+            return;
+        }
+
+        // The radio started or stopped since this service last chose its notification.
+        if (_instance != null && radioActive != IsShowingRadioWidget)
+        {
+            RefreshForeground();
+            return;
+        }
+
+        if (radioActive) return;
+
         var context = global::Android.App.Application.Context;
         NotificationManagerCompat.From(context).Notify(NotificationId, BuildNotification(context));
     }
@@ -97,6 +157,8 @@ internal class AudiobookshelfPlaybackService : MediaSessionService
     public override void OnDestroy()
     {
         DiagnosticLog.Write("[Audiobookshelf] playback service stopped");
+        if (ReferenceEquals(_instance, this)) _instance = null;
+        _showingRadioWidget = false;
         base.OnDestroy();
     }
 }

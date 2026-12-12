@@ -163,13 +163,22 @@ public static class RadioAudiobookshelfConfigModel
     internal static void SetBinge(string showId, BingeProgress binge)
     {
         Config.BingeShows[showId] = binge;
+        Config.PausedBinges.Remove(showId);
         Save();
     }
 
+    /// <summary>Unpins a binge, keeping its position in <see cref="RadioAudiobookshelfConfig.PausedBinges"/>
+    /// so <see cref="GetPausedBinge"/> can resume it if the show is pinned again.</summary>
     internal static void ClearBinge(string showId)
     {
-        Config.BingeShows.Remove(showId);
+        if (Config.BingeShows.Remove(showId, out var binge))
+            Config.PausedBinges[showId] = binge;
         Save();
+    }
+
+    internal static BingeProgress? GetPausedBinge(string showId)
+    {
+        return Config.PausedBinges.GetValueOrDefault(showId);
     }
 
     /// <summary>Every show id currently pinned as a binge - used by <see cref="RadioAudiobookshelfBingeAheadModel"/>

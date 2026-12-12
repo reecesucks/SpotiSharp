@@ -163,16 +163,28 @@
              ranges are rarely the same size, so the bar's visual proportion skews toward "almost
              done" even with plenty of episode left behind it - acceptable for a scrubber built to
              speed up testing, not for everyday listening. -->
-        <Slider Grid.Row="2"
-                Margin="0,2,0,0"
-                Minimum="0"
-                Maximum="{Binding SeekMaxMs}"
-                Value="{Binding SeekDisplayMs, Mode=TwoWay}"
-                IsVisible="{Binding IsPodcastSource}"
-                ThumbColor="#2F8CFF"
-                MinimumTrackColor="#2F8CFF"
-                MaximumTrackColor="{DynamicResource Gray600}"
-                DragStarted="OnSeekDragStarted"
-                DragCompleted="OnSeekDragCompleted" />
+        <!-- the -15 / +30 buttons either side are for small jumps: on a long episode the bar alone is too coarse -->
+        <Grid Grid.Row="2"
+              Margin="0,2,0,0"
+              ColumnDefinitions="Auto,*,Auto"
+              ColumnSpacing="4"
+              IsVisible="{Binding IsPodcastSource}">
+            <controls:PlayerBarButton Grid.Column="0" Style="{StaticResource IconTapTarget}" Command="{Binding SkipBack}">
+                <Label Text="-15" Style="{StaticResource RotationLabel}" FontSize="14" />
+            </controls:PlayerBarButton>
+            <Slider Grid.Column="1"
+                    VerticalOptions="Center"
+                    Minimum="0"
+                    Maximum="{Binding SeekMaxMs}"
+                    Value="{Binding SeekDisplayMs, Mode=TwoWay}"
+                    ThumbColor="#2F8CFF"
+                    MinimumTrackColor="#2F8CFF"
+                    MaximumTrackColor="{DynamicResource Gray600}"
+                    DragStarted="OnSeekDragStarted"
+                    DragCompleted="OnSeekDragCompleted" />
+            <controls:PlayerBarButton Grid.Column="2" Style="{StaticResource IconTapTarget}" Command="{Binding SkipForward}">
+                <Label Text="+30" Style="{StaticResource RotationLabel}" FontSize="14" />
+            </controls:PlayerBarButton>
+        </Grid>
     </Grid>
 </ContentView>

@@ -110,6 +110,32 @@ internal static class RadioAudiobookshelfBingeAheadModel
         SaveRequestedCache(requested);
     }
 
+    /// <summary>The binge's current episode as a downloaded AudioBookshelf episode id, using the same
+    /// persisted feed position <see cref="EnsureAheadAsync"/> maintains (and that mark-as-played / finish
+    /// advances) - so Radio's pick and the ahead-downloader can never disagree about where the binge is.
+    /// <c>positionKnown</c> is false when that position couldn't be resolved (no feed, no pin), so the
+    /// caller can fall back to its own downloaded-list guess. A known position whose episode isn't
+    /// downloaded yet yields a null id rather than skipping ahead out of order.</summary>
+    internal static async Task<(bool positionKnown, string? episodeId)> FindCurrentDownloadedEpisodeIdAsync(string libraryItemId)
+    {
+        var (ordered, currentIndex) = await FindBingePositionAsync(libraryItemId);
+        if (currentIndex < 0) return (false, null);
+
+        var progressByEpisodeId = (await AudiobookshelfApiClient.GetMediaProgressAsync())
+            .Where(progress => progress.LibraryItemId == libraryItemId)
+            .ToDictionary(progress => progress.EpisodeId ?? string.Empty);
+
+        for (int i = currentIndex; i < ordered.Count; i++)
+        {
+            var episode = ordered[i];
+            if (episode.LibraryEpisodeId == null) return (true, null);
+            if (progressByEpisodeId.TryGetValue(episode.LibraryEpisodeId, out var progress) && progress.IsFinished) continue;
+            return (true, episode.LibraryEpisodeId);
+        }
+
+        return (true, null);
+    }
+
     private static string? EpisodeRequestKey(CatalogEpisode episode) =>
         episode.FeedEpisode?.Guid ?? episode.FeedEpisode?.Enclosure?.Url;
 

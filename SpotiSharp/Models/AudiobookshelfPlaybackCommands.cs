@@ -39,4 +39,9 @@ public static class AudiobookshelfPlaybackCommands
     /// underlying ExoPlayer instance rather than routing through <see cref="Pause"/>/<see cref="Play"/>.
     /// This is what lets a stall watchdog tell a silent stream wedge from a deliberate pause.</summary>
     public static Func<bool>? GetPlayWhenReady { get; set; }
+
+    /// <summary>True while Android is holding playback back even though the player still wants to play -
+    /// mainly a brief audio-focus loss (a phone call, a navigation prompt), after which it resumes by
+    /// itself. The position doesn't move meanwhile, so a stall watchdog must treat this like a pause.</summary>
+    public static Func<bool>? GetIsSuppressed { get; set; }
 }

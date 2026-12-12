@@ -538,6 +538,51 @@ public class RadioTickStateTests
         Assert.Empty(harness.Started);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Ignores_a_stale_report_of_a_later_run_song_left_over_from_flushing_the_queue(bool stalePlaying)
+    {
+        // captured on device 2026-11-30 06:59 (radio-bug-20261130-065946): tapping "body" flushed
+        // Spotify's queue with two skip-nexts, then played body. The last push from those skips -
+        // Spotify on the run's third song - was still the newest snapshot 46ms after the play, so the
+        // radio "followed Spotify ahead" to it, then read body actually starting as the listener
+        // taking over, and stopped.
+        var body = Song("body");
+        var carolina = Song("carolina");
+        var crystallized = Song("crystallized");
+        var podcast = Segment("ep1");
+        var harness = new RadioHarness(new[] { body, carolina, crystallized, podcast });
+
+        harness.Tick(stalePlaying ? Playing(crystallized, 0, SongMs) : Paused(crystallized, 0, SongMs));
+        Assert.Equal(body.PlayUri, harness.ActiveUri);
+
+        harness.Wait(1).Tick(Playing(body, 500, SongMs));
+        harness.Wait(6).Tick(Playing(body, 6500, SongMs));
+
+        Assert.Equal(body.PlayUri, harness.ActiveUri);
+        Assert.False(harness.Stopped);
+        Assert.Empty(harness.Started);
+    }
+
+    [Fact]
+    public void Still_follows_Spotify_ahead_in_the_run_once_the_start_grace_runs_out()
+    {
+        // The guard above only lasts for the start grace window: if Spotify really is on a later
+        // run song and never shows the one the radio started, follow it rather than restarting.
+        var a = Song("a");
+        var b = Song("b");
+        var podcast = Segment("ep1");
+        var harness = new RadioHarness(new[] { a, b, podcast });
+
+        harness.Tick(Playing(b, 1000, SongMs));
+        Assert.Equal(a.PlayUri, harness.ActiveUri);
+
+        harness.Wait(RadioTuning.START_GRACE_MS / 1000 + 1).Tick(Playing(b, 14000, SongMs));
+        Assert.Equal(b.PlayUri, harness.ActiveUri);
+        Assert.Empty(harness.Started);
+    }
+
     [Fact]
     public void Moves_forward_when_a_song_appears_twice_in_the_same_run()
     {

@@ -45,18 +45,22 @@ public partial class AudiobookshelfShowGroupedListView : ContentView
     private void OnRowClick(object sender, EventArgs e)
     {
         if (ResolveItem(sender) is not AudiobookshelfEpisode episode) return;
-        if (BindingContext is AudiobookshelfPodcastsViewModel vm) vm.PlayEpisodeCommand.Execute(episode);
+        if (BindingContext is not AudiobookshelfPodcastsViewModel vm) return;
+
+        // Same as the radio list: tapping a row that's showing its buttons just closes them.
+        if (episode.IsShowingActions) vm.ClearEpisodeActions();
+        else vm.PlayEpisodeCommand.Execute(episode);
     }
 
-    private async void OnRowLongClick(object sender, global::Android.Views.View.LongClickEventArgs e)
+    private void OnRowLongClick(object sender, global::Android.Views.View.LongClickEventArgs e)
     {
         e.Handled = true;
 
         if (ResolveItem(sender) is not AudiobookshelfEpisode episode) return;
         if (BindingContext is not AudiobookshelfPodcastsViewModel vm) return;
 
-        var choice = await Shell.Current.DisplayActionSheet(episode.EpisodeName, "Cancel", null, "Binge from here");
-        if (choice == "Binge from here") await vm.BingeFromHereAsync(episode);
+        if (episode.IsShowingActions) vm.ClearEpisodeActions();
+        else vm.ShowEpisodeActions(episode);
     }
 
     private AudiobookshelfEpisode? ResolveItem(object platformSender)

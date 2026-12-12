@@ -94,6 +94,18 @@ public class SettingsPageViewModel : BaseViewModel
         }
     }
 
+    private bool _processedPodcastsOnly;
+
+    public bool ProcessedPodcastsOnly
+    {
+        get { return _processedPodcastsOnly; }
+        set
+        {
+            if (!SetProperty(ref _processedPodcastsOnly, value)) return;
+            StorageHandler.ProcessedPodcastsOnly = value;
+        }
+    }
+
     public ObservableCollection<DeviceOption> Devices { get; } = new();
 
     private DeviceOption _selectedDevice;
@@ -118,6 +130,7 @@ public class SettingsPageViewModel : BaseViewModel
         _audiobookshelfServerUrl = StorageHandler.AudiobookshelfServerUrl;
         _audiobookshelfApiKey = StorageHandler.AudiobookshelfApiKey;
         _useAudiobookshelfPodcasts = StorageHandler.UseAudiobookshelfPodcasts;
+        _processedPodcastsOnly = StorageHandler.ProcessedPodcastsOnly;
 
         ApplySettings = new Command(() =>
         {

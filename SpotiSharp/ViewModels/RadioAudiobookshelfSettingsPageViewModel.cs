@@ -173,14 +173,37 @@ public class RadioAudiobookshelfSettingsPageViewModel : BaseViewModel
             return;
         }
 
-        var binge = await RadioAudiobookshelfBingeAheadModel.CreateBingeAsync(item.Id);
-        if (binge == null)
+        // Switching a binge back on resumes where it was. Re-deriving the position from server progress
+        // can't see past episodes whose downloads are gone, so for a long-running binge it lands on #1.
+        var binge = RadioAudiobookshelfConfigModel.GetPausedBinge(item.Id);
+        if (binge != null)
         {
-            await Shell.Current.DisplayAlert(
-                "Set binge point",
-                "Couldn't find an unfinished episode for this show on the server.",
-                "OK");
-            return;
+            DiagnosticLog.Write($"[Radio] binge re-pinned for {item.Id}: resuming saved position at \"{binge.NextEpisodeName}\" (index {binge.LastFinishedIndexFromOldest + 1})");
+        }
+        else
+        {
+            try
+            {
+                binge = await RadioAudiobookshelfBingeAheadModel.CreateBingeAsync(item.Id);
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Write($"[Radio] binge pin failed for {item.Id}: {ex.Message}");
+                await Shell.Current.DisplayAlert(
+                    "Set binge point",
+                    "Couldn't load this show's episode list from the server. Try again in a moment.",
+                    "OK");
+                return;
+            }
+
+            if (binge == null)
+            {
+                await Shell.Current.DisplayAlert(
+                    "Set binge point",
+                    "Couldn't find an unfinished episode for this show on the server.",
+                    "OK");
+                return;
+            }
         }
 
         RadioAudiobookshelfConfigModel.SetBinge(item.Id, binge);

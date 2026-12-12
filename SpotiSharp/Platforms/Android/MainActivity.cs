@@ -46,6 +46,22 @@ public class MainActivity : KeypadActivity
             context.StopService(new Intent(context, typeof(RadioForegroundService)));
         };
 
+        RadioAudiobookshelfBackgroundService.StartRequested = () =>
+        {
+            var context = global::Android.App.Application.Context;
+            var intent = new Intent(context, typeof(RadioAudiobookshelfForegroundService));
+            if (Build.VERSION.SdkInt >= BuildVersionCodes.O)
+                context.StartForegroundService(intent);
+            else
+                context.StartService(intent);
+        };
+
+        RadioAudiobookshelfBackgroundService.StopRequested = () =>
+        {
+            var context = global::Android.App.Application.Context;
+            context.StopService(new Intent(context, typeof(RadioAudiobookshelfForegroundService)));
+        };
+
         RadioDiagnostics.SavePublicFile = PublicDownloads.Save;
         RadioAudiobookshelfDiagnostics.SavePublicFile = PublicDownloads.Save;
 
