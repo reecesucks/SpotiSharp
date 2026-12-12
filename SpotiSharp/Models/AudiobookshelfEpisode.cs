@@ -85,6 +85,16 @@ public class AudiobookshelfEpisode : INotifyPropertyChanged, IPodcastEpisodeSour
         set { if (_downloadProgress == value) return; _downloadProgress = value; OnPropertyChanged(); }
     }
 
+    // The Podcasts page's long-press: swaps the row for its "Binge from here" / cancel buttons,
+    // the same way RadioAudiobookshelfItem.IsConfirmingRemove does on the radio list.
+    private bool _isShowingActions;
+    [JsonIgnore]
+    public bool IsShowingActions
+    {
+        get => _isShowingActions;
+        set { if (_isShowingActions == value) return; _isShowingActions = value; OnPropertyChanged(); }
+    }
+
     // Mirrors RadioAudiobookshelfItem's "Up next" marker - set from RadioAudiobookshelfConfigModel's
     // UpNextEpisodes whenever the Podcasts page's recency list is (re)built or a mark is toggled.
     // Never persisted itself; UpNextEpisodes is the source of truth.

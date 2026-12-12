@@ -73,6 +73,7 @@ public class RadioConductor
 
         RememberLabels(radio);
         DiagnosticLog.Write($"[Radio] conducting {radio.Count} items from index {startIndex} ({Label(radio[startIndex].PlayUri)})");
+        PlaybackCommands.ReconnectIfNeverConnected();
 
         lock (_lock)
         {
@@ -308,6 +309,7 @@ public class RadioConductor
         }
 
         DiagnosticLog.Write("[Radio] App Remote path unavailable, falling back to Web API");
+        PlaybackCommands.ReconnectIfNeverConnected();
         return IssueViaWebApi(item, SongRunFrom(item));
     }
 

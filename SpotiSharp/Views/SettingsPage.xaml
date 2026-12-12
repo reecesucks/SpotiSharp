@@ -101,6 +101,9 @@
                     <Switch IsToggled="{Binding UseAudiobookshelfPodcasts}" />
                     <Label Text="AudioBookshelf" VerticalOptions="Center" />
                 </HorizontalStackLayout>
+
+                <Label Text="Processed Podcasts Only" Margin="0,12,0,0" />
+                <Switch IsToggled="{Binding ProcessedPodcastsOnly}" HorizontalOptions="Start" />
                 </VerticalStackLayout>
             </Grid>
             </ScrollView>

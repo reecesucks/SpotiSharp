@@ -25,6 +25,10 @@ public static class AudiobookshelfProgressSyncModel
     private static Dictionary<string, PendingSave>? _queue;
     private static bool _flushInProgress;
 
+    // Episodes the server answered 404 for this app session. Not persisted: a restart gets one fresh
+    // try, so a transient 404 (e.g. mid-rescan) can't blacklist an episode forever.
+    private static readonly HashSet<string> MissingEpisodeIds = new HashSet<string>();
+
     // A queued save this old is almost certainly stale - genuine offline stretches are minutes or
     // hours, not days, and after that long the listener has very likely moved on (finished the
     // episode some other way, like the Radio page's "Mark as played", or just kept listening past
@@ -36,10 +40,21 @@ public static class AudiobookshelfProgressSyncModel
     /// <summary>Flushes anything queued, then saves this position - queuing it in turn if that fails too.</summary>
     public static async Task SaveOrQueueAsync(string libraryItemId, string episodeId, int positionMs, int durationMs, bool isFinished = false)
     {
+        // An episode the server already said it doesn't have: skip the request entirely rather than
+        // re-sending (and re-logging) a 404 on every poll tick for the rest of the session.
+        if (MissingEpisodeIds.Contains(episodeId)) return;
+
         await FlushPendingAsync();
 
-        var succeeded = await AudiobookshelfApiClient.SaveProgressAsync(libraryItemId, episodeId, positionMs, durationMs, isFinished);
-        if (succeeded)
+        var result = await AudiobookshelfApiClient.SaveProgressAsync(libraryItemId, episodeId, positionMs, durationMs, isFinished);
+        if (result == ProgressSaveResult.NotFound)
+        {
+            MissingEpisodeIds.Add(episodeId);
+            Dequeue(episodeId);
+            return;
+        }
+
+        if (result == ProgressSaveResult.Saved)
         {
             DiagnosticLog.Write($"[Audiobookshelf] progress saved: episode {episodeId} at {positionMs}ms{(isFinished ? " (finished)" : "")}");
 
@@ -89,8 +104,24 @@ public static class AudiobookshelfProgressSyncModel
                     continue;
                 }
 
-                var succeeded = await AudiobookshelfApiClient.SaveProgressAsync(pending.LibraryItemId, pending.EpisodeId, pending.PositionMs, pending.DurationMs, pending.IsFinished);
-                if (!succeeded)
+                if (MissingEpisodeIds.Contains(pending.EpisodeId))
+                {
+                    queue.Remove(pending.EpisodeId);
+                    SaveQueue(queue);
+                    continue;
+                }
+
+                var result = await AudiobookshelfApiClient.SaveProgressAsync(pending.LibraryItemId, pending.EpisodeId, pending.PositionMs, pending.DurationMs, pending.IsFinished);
+                if (result == ProgressSaveResult.NotFound)
+                {
+                    // Permanent - drop it so it stops blocking every save queued behind it.
+                    MissingEpisodeIds.Add(pending.EpisodeId);
+                    queue.Remove(pending.EpisodeId);
+                    SaveQueue(queue);
+                    continue;
+                }
+
+                if (result != ProgressSaveResult.Saved)
                 {
                     DiagnosticLog.Write($"[Audiobookshelf] flush stopped - still failing to reach server ({queue.Count} save(s) remain queued)");
                     return;
