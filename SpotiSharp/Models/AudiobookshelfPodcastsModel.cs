@@ -12,7 +12,16 @@ public static class AudiobookshelfPodcastsModel
 {
     private const string ALL_EPISODES_CACHE_KEY = "audiobookshelf_episodes";
     private const string BINGE_NEXT_CACHE_KEY = "audiobookshelf_binge_next_episodes";
+    private const string PROCESSED_IDS_CACHE_KEY = "audiobookshelf_processed_episode_ids";
     private const int EPISODES_PER_SHOW = 5;
+
+    /// <summary>What ShillSkip last reported as processed, or null if it never has. Kept apart from the
+    /// episode caches so it also covers binge picks (which come straight from AudioBookshelf) and
+    /// survives a refresh that has to fall back because ShillSkip is unreachable.</summary>
+    internal static HashSet<string>? GetDiskCachedProcessedEpisodeIds()
+    {
+        return DiskCacheHelper.Load<HashSet<string>>(PROCESSED_IDS_CACHE_KEY);
+    }
 
     public static List<AudiobookshelfEpisode>? GetDiskCachedEpisodes()
     {
@@ -57,8 +66,22 @@ public static class AudiobookshelfPodcastsModel
 
         if (bingeShowIds.Count > 0)
         {
-            var progressByShowAndEpisode = (await AudiobookshelfApiClient.GetMediaProgressAsync())
-                .ToDictionary(p => (p.LibraryItemId, p.EpisodeId ?? string.Empty));
+            // Every caller awaits this from an async-void command or page handler, so a throw here
+            // (no network, server down - "Unable to resolve host" on 2026-11-26 and 11-30) took the
+            // whole app down. Returning before the Save below also keeps the last good cache, rather
+            // than overwriting it with an empty result that would drop every pinned show from Radio.
+            List<AudiobookshelfMediaProgress> progress;
+            try
+            {
+                progress = await AudiobookshelfApiClient.GetMediaProgressAsync();
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Write($"[Audiobookshelf] binge-next refresh skipped, couldn't fetch listening progress (keeping the cached picks): {ex.Message}");
+                return;
+            }
+
+            var progressByShowAndEpisode = progress.ToDictionary(p => (p.LibraryItemId, p.EpisodeId ?? string.Empty));
 
             foreach (var showId in bingeShowIds)
             {
@@ -143,6 +166,32 @@ public static class AudiobookshelfPodcastsModel
 
         var startIndex = anchorIndex >= 0 && !anchorFinished ? anchorIndex : -1;
 
+        // The anchor/downloaded-list guess below breaks as soon as the binge moves past the pinned
+        // episode (mark as played, or finishing it): the pinned guid is then a finished or not-yet-
+        // downloaded episode, and "first unfinished downloaded" jumps to some older episode (or finds
+        // nothing) - the radio stays stuck instead of showing the next one. The ahead model's persisted
+        // position is advanced on every finish, so ask it first.
+        if (startIndex < 0)
+        {
+            try
+            {
+                var (positionKnown, currentId) = await RadioAudiobookshelfBingeAheadModel.FindCurrentDownloadedEpisodeIdAsync(libraryItemId);
+                if (positionKnown)
+                {
+                    startIndex = currentId == null ? -1 : ordered.FindIndex(episode => episode.Id == currentId);
+                    if (startIndex < 0)
+                    {
+                        DiagnosticLog.Write($"[Audiobookshelf] binge-next for {libraryItemId}: current binge episode isn't downloaded yet - nothing to offer until it is");
+                        return null;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Write($"[Audiobookshelf] binge-next for {libraryItemId}: couldn't resolve binge position from the feed, guessing from downloads: {ex.Message}");
+            }
+        }
+
         if (startIndex < 0)
         {
             startIndex = ordered.FindIndex(episode =>
@@ -186,6 +235,11 @@ public static class AudiobookshelfPodcastsModel
                 .ToDictionary(p => (p.LibraryItemId, p.EpisodeId ?? string.Empty));
 
             var shillSkipEpisodes = await ShillSkipApiClient.GetEpisodesAsync();
+
+            var processedIds = ShillSkipEpisodeSummary.ProcessedEpisodeIds(shillSkipEpisodes);
+            if (processedIds != null) DiskCacheHelper.Save(PROCESSED_IDS_CACHE_KEY, processedIds);
+            else if (shillSkipEpisodes.Count > 0) DiagnosticLog.Write("[Audiobookshelf] ShillSkip's response has no processingComplete field");
+
             var result = shillSkipEpisodes.Count > 0
                 ? await FetchFromShillSkipCatalogAsync(shillSkipEpisodes, progressByKey)
                 : await FetchFromTopRecentPerShowAsync(progressByKey);

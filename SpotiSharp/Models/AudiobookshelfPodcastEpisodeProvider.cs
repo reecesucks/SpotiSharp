@@ -19,6 +19,9 @@ internal class AudiobookshelfPodcastEpisodeProvider : IPodcastEpisodeProvider
 {
     private const int EPISODE_COUNT = 3;
 
+    // Less than this left to play and an episode is treated as finished.
+    private const int NEARLY_FINISHED_MS = 4 * 60 * 1000;
+
     public List<IPodcastEpisodeSource> GetEpisodes(out Dictionary<string, EpisodeProgress> liveProgress, out HashSet<string> staleBingeEpisodeIds,
         out List<IPodcastEpisodeSource> moreEpisodes)
     {
@@ -35,8 +38,21 @@ internal class AudiobookshelfPodcastEpisodeProvider : IPodcastEpisodeProvider
         var progress = FetchLiveProgress();
         liveProgress = progress;
 
+        // An episode left with only a few minutes to go counts as played: the radio would otherwise open
+        // with a stub of an outro. It's marked played on the server too (below), so the Podcasts page,
+        // the binge position and other AudioBookshelf clients all agree.
+        var nearlyFinished = new Dictionary<string, AudiobookshelfEpisode>();
+        bool isNearlyFinished(AudiobookshelfEpisode episode)
+        {
+            if (episode.DurationMs <= 0) return false;
+            int resumeMs = progress.TryGetValue(episode.EpisodeId, out var live) ? live.ResumePositionMs : episode.ResumePositionMs;
+            if (resumeMs <= 0 || episode.DurationMs - resumeMs >= NEARLY_FINISHED_MS) return false;
+            nearlyFinished[episode.EpisodeId] = episode;
+            return true;
+        }
+
         bool isLiveFinished(AudiobookshelfEpisode episode) =>
-            episode.IsFinished || (progress.TryGetValue(episode.EpisodeId, out var live) && live.FullyPlayed);
+            episode.IsFinished || (progress.TryGetValue(episode.EpisodeId, out var live) && live.FullyPlayed) || isNearlyFinished(episode);
 
         var excludedEpisodeIds = RadioAudiobookshelfConfigModel.Config.ExcludedEpisodeIds;
 
@@ -50,13 +66,25 @@ internal class AudiobookshelfPodcastEpisodeProvider : IPodcastEpisodeProvider
             .ToList();
         var upNextIds = upNext.Select(episode => episode.EpisodeId).ToHashSet();
 
+        // "Processed Podcasts Only" on the main settings page. Not applied to up next above - that's an
+        // episode picked by hand, and generating clears the pick whether or not it was used. With no
+        // processed list at all (ShillSkip has never sent one) there is nothing to filter against, so
+        // everything stays in rather than the radio losing every podcast.
+        var processedIds = StorageHandler.ProcessedPodcastsOnly
+            ? AudiobookshelfPodcastsModel.GetDiskCachedProcessedEpisodeIds()
+            : null;
+        if (StorageHandler.ProcessedPodcastsOnly && processedIds == null)
+            DiagnosticLog.Write("[Radio] processed-only is on but ShillSkip has never said what's processed, not filtering");
+
+        bool isEligible(AudiobookshelfEpisode episode) => processedIds == null || processedIds.Contains(episode.EpisodeId);
+
         var bingeShowIds = RadioAudiobookshelfConfigModel.GetAllBingeShowIds();
         var bingeNext = AudiobookshelfPodcastsModel.GetDiskCachedBingeNextEpisodes();
         var bingeEpisodes = bingeShowIds
             .Select(showId => bingeNext.GetValueOrDefault(showId))
             .Where(episode => episode != null)
             .Cast<AudiobookshelfEpisode>()
-            .Where(episode => !isLiveFinished(episode) && !upNextIds.Contains(episode.EpisodeId))
+            .Where(episode => !isLiveFinished(episode) && !upNextIds.Contains(episode.EpisodeId) && isEligible(episode))
             .ToList();
 
         var episodes = AudiobookshelfPodcastsModel.GetDiskCachedEpisodes() ?? new List<AudiobookshelfEpisode>();
@@ -64,7 +92,7 @@ internal class AudiobookshelfPodcastEpisodeProvider : IPodcastEpisodeProvider
 
         var nonBingedUnplayed = episodes
             .Where(episode => episode.DurationMs > 0 && !isLiveFinished(episode) && !bingeShowIdSet.Contains(episode.LibraryItemId)
-                && !upNextIds.Contains(episode.EpisodeId))
+                && !upNextIds.Contains(episode.EpisodeId) && isEligible(episode))
             .ToList();
 
         // One candidate per non-binged show: its oldest still-unplayed episode, so catching up on a
@@ -122,6 +150,8 @@ internal class AudiobookshelfPodcastEpisodeProvider : IPodcastEpisodeProvider
             .Cast<IPodcastEpisodeSource>()
             .ToList();
 
+        if (nearlyFinished.Count > 0) MarkNearlyFinishedPlayed(nearlyFinished.Values.ToList(), bingeShowIdSet);
+
         var radioEpisodes = upNext.Concat(chosen).ToList();
         if (radioEpisodes.Count == 0) return new List<IPodcastEpisodeSource>();
 
@@ -135,6 +165,34 @@ internal class AudiobookshelfPodcastEpisodeProvider : IPodcastEpisodeProvider
     // show win upwards of 90-98% of the time - which is what "same podcast a dozen generations in a
     // row" actually was. Linear keeps a weighted show favored without drowning out the randomness.
     private static double EffectiveWeight(int weight) => weight;
+
+    /// <summary>Marks each nearly-finished episode as played on the server, in the background so
+    /// generation isn't held up. If any belong to a binged show, the binge position and its next-up
+    /// pick are refreshed afterwards so the next generation offers the following episode.</summary>
+    private static void MarkNearlyFinishedPlayed(List<AudiobookshelfEpisode> episodes, HashSet<string> bingeShowIds)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                foreach (var episode in episodes)
+                {
+                    DiagnosticLog.Write($"[Radio] \"{episode.EpisodeName}\" has under {NEARLY_FINISHED_MS / 60000} min left, marking it played and leaving it out");
+                    await AudiobookshelfProgressSyncModel.SaveOrQueueAsync(episode.LibraryItemId, episode.EpisodeId, episode.DurationMs, episode.DurationMs, isFinished: true);
+                }
+
+                if (episodes.Any(episode => bingeShowIds.Contains(episode.LibraryItemId)))
+                {
+                    await RadioAudiobookshelfBingeAheadModel.EnsureAheadAsync("nearly-finished episode marked played");
+                    await AudiobookshelfPodcastsModel.RefreshBingeNextEpisodesAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Write($"[Radio] marking nearly-finished episodes played failed: {ex.Message}");
+            }
+        });
+    }
 
     private static Dictionary<string, EpisodeProgress> FetchLiveProgress()
     {

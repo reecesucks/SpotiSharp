@@ -27,4 +27,15 @@ public static class PlaybackCommands
     public static Func<string, Task<bool>>? PlayUri { get; set; }
 
     public static Func<string, Task<bool>>? QueueUri { get; set; }
+
+    /// <summary>
+    /// Retries App Remote if it has never connected. Without it the radio only has the Web API poll,
+    /// which can report a relinked song under a different id than the one asked for, so the radio
+    /// restarts the right song over and over (2026-12-07 07:16). The connect at launch can fail, and
+    /// nothing else retried it until the app was next brought to the foreground.
+    /// </summary>
+    public static void ReconnectIfNeverConnected()
+    {
+        if (PlayUri == null) _ = WakeSpotify?.Invoke();
+    }
 }

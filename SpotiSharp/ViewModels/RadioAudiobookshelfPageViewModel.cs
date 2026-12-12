@@ -133,7 +133,6 @@ public class RadioAudiobookshelfPageViewModel : BaseViewModel
         UiLoop.Instance.OnRefreshUi += UpdateDebugSegmentTimer;
         SyncWithConductor();
         UpdateDebugSegmentTimer();
-        RefreshAudiobookshelfEpisodesInBackground();
     }
 
     internal override void OnDisappearing()
@@ -141,28 +140,6 @@ public class RadioAudiobookshelfPageViewModel : BaseViewModel
         base.OnDisappearing();
         RadioAudiobookshelfConductor.Instance.ActiveItemChanged -= SetCurrentItem;
         UiLoop.Instance.OnRefreshUi -= UpdateDebugSegmentTimer;
-    }
-
-    // The startup prefetch (RadioAudiobookshelfContentPrefetcher) only ever runs once per app
-    // session, so episode metadata - chapters/splice tags included - otherwise goes stale for the
-    // rest of the session even after the server adds them. Re-pulling it here, every time this page
-    // is shown, keeps Generate working off a reasonably fresh copy without blocking the UI thread or
-    // slowing down Generate itself.
-    private static void RefreshAudiobookshelfEpisodesInBackground()
-    {
-        if (!StorageHandler.UseAudiobookshelfPodcasts || !AudiobookshelfApiClient.IsConfigured) return;
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await AudiobookshelfPodcastsModel.RefreshEpisodesAsync();
-            }
-            catch (Exception ex)
-            {
-                DiagnosticLog.Write($"[Radio] background episode refresh (on page show) failed: {ex.Message}");
-            }
-        });
     }
 
     private void UpdateDebugSegmentTimer()
@@ -620,6 +597,19 @@ public class RadioAudiobookshelfPageViewModel : BaseViewModel
         private set { SetProperty(ref _items, value); }
     }
 
+    // AudiobookshelfPodcastEpisodeProvider.GetEpisodes is synchronous and can't make a network call
+    // of its own, so it only ever sees whatever these caches last held. Refreshing them on every
+    // generation - the episode list (and ShillSkip's processed/splice data) and the binge picks -
+    // is what keeps it current. Neither refresh throws; offline, the cached copies are used.
+    private static async Task RefreshEpisodeCachesAsync()
+    {
+        if (!StorageHandler.UseAudiobookshelfPodcasts) return;
+
+        await Task.Run(() => Task.WhenAll(
+            AudiobookshelfPodcastsModel.RefreshEpisodesAsync(),
+            AudiobookshelfPodcastsModel.RefreshBingeNextEpisodesAsync()));
+    }
+
     private async Task GenerateAsync()
     {
         if (IsGenerating) return;
@@ -628,11 +618,7 @@ public class RadioAudiobookshelfPageViewModel : BaseViewModel
         RadioAudiobookshelfConductor.Instance.Stop("Generate pressed");
         AppRemotePlayback.LogQueueMirror("Generate pressed");
 
-        // AudiobookshelfPodcastEpisodeProvider.GetEpisodes is synchronous and can't make a network call
-        // of its own, so it only ever sees whatever this cache last held. Refreshing it right here -
-        // instead of relying on app-start prefetch or a Podcasts page visit to have caught it - is what
-        // keeps a pinned show from going silently uncounted for a whole app session.
-        if (StorageHandler.UseAudiobookshelfPodcasts) await AudiobookshelfPodcastsModel.RefreshBingeNextEpisodesAsync();
+        await RefreshEpisodeCachesAsync();
 
         var (items, more) = await Task.Run(() => (RadioAudiobookshelfModel.Generate(), RadioAudiobookshelfModel.CachedMoreEpisodes));
         DiagnosticLog.Write($"[Radio] generated {items?.Count.ToString() ?? "nothing (failed)"} items");
@@ -650,6 +636,8 @@ public class RadioAudiobookshelfPageViewModel : BaseViewModel
     {
         if (IsGenerating) return;
         IsGenerating = true;
+
+        await RefreshEpisodeCachesAsync();
 
         var (items, more) = await Task.Run(() => (RadioAudiobookshelfModel.Generate(), RadioAudiobookshelfModel.CachedMoreEpisodes));
         DiagnosticLog.Write($"[Radio] Generate more added {items?.Count.ToString() ?? "nothing (failed)"} items");

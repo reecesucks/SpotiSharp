@@ -11,6 +11,10 @@ namespace SpotiSharpBackend.AudioBookshelf;
 /// Reads the server URL/API key fresh from <see cref="StorageHandler"/> on every call so
 /// a settings change takes effect immediately without reconnecting anything.
 /// </summary>
+/// <summary>How a progress save went. <see cref="NotFound"/> is permanent (the episode isn't on the
+/// server), <see cref="Failed"/> is anything that might work on a later attempt.</summary>
+public enum ProgressSaveResult { Saved, NotFound, Failed }
+
 public static class AudiobookshelfApiClient
 {
     private const string PODCAST_MEDIA_TYPE = "podcast";
@@ -150,7 +154,7 @@ public static class AudiobookshelfApiClient
     /// <see cref="GetMediaProgressAsync"/> reads it. Never throws - returns whether it succeeded, so a
     /// caller (see <see cref="SpotiSharp.Models.AudiobookshelfProgressSyncModel"/>) can queue a failed
     /// save (e.g. offline) and retry it later instead of losing it.</summary>
-    public static async Task<bool> SaveProgressAsync(string libraryItemId, string episodeId, int currentPositionMs, int durationMs, bool isFinished = false)
+    public static async Task<ProgressSaveResult> SaveProgressAsync(string libraryItemId, string episodeId, int currentPositionMs, int durationMs, bool isFinished = false)
     {
         try
         {
@@ -161,12 +165,19 @@ public static class AudiobookshelfApiClient
                 IsFinished = isFinished
             };
             await SendPatchAsync($"api/me/progress/{libraryItemId}/{episodeId}", payload);
-            return true;
+            return ProgressSaveResult.Saved;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            // The server has no such item/episode (deleted, or re-downloaded under a new id) - retrying
+            // can never succeed, unlike a dropped connection, so callers must not queue it.
+            DiagnosticLog.Write($"[Audiobookshelf] progress save rejected, episode {episodeId} not found on the server: {ex.Message}");
+            return ProgressSaveResult.NotFound;
         }
         catch (Exception ex)
         {
             DiagnosticLog.Write($"[Audiobookshelf] progress save failed: {ex.Message}");
-            return false;
+            return ProgressSaveResult.Failed;
         }
     }
 

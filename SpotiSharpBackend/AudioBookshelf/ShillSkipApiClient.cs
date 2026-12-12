@@ -38,7 +38,21 @@ public sealed record ShillSkipEpisodeSummary(
     // unrelated to ad removal, so these exist even on an episode with no Cuts at all. Just
     // candidate points; RadioAudiobookshelfModel only uses the ones that land close to the
     // configured segment length, same normalization the ad-cut splice points get.
-    IReadOnlyList<TimeSpan>? MusicBreaks = null);
+    IReadOnlyList<TimeSpan>? MusicBreaks = null,
+    // True once ShillSkip is done with the file; false while it's still working, or if it failed.
+    // Null only from a server too old to send it.
+    bool? ProcessingComplete = null)
+{
+    /// <summary>The ids of the episodes ShillSkip has finished processing, or null if this response
+    /// doesn't say - an empty or failed fetch, or a server without the field - which is not the same
+    /// as "none are processed".</summary>
+    public static HashSet<string>? ProcessedEpisodeIds(IReadOnlyCollection<ShillSkipEpisodeSummary> episodes)
+    {
+        if (!episodes.Any(episode => episode.ProcessingComplete.HasValue)) return null;
+
+        return episodes.Where(episode => episode.ProcessingComplete == true).Select(episode => episode.EpisodeId).ToHashSet();
+    }
+}
 
 /// <summary>Thin client for ShillSkip's loopback-only GET /episodes, reached here through the same
 /// Cloudflare tunnel as the AudioBookshelf server. Entirely separate from <see cref="AudiobookshelfApiClient"/> -
@@ -49,7 +63,7 @@ public static class ShillSkipApiClient
 
     // Temporary - ShillSkip gates /episodes with this shared key (header X-Status-Key) instead of a
     // loopback check, since cloudflared's own connection to the port looks like loopback too.
-    private const string EpisodesApiKey = "testauth";
+    private const string EpisodesApiKey = "a1e63474fb8412c39780f5e3b36742d28414c7ae9b934a453d4b6ac6e3b71dbf";
 
     private static readonly HttpClient Http = new HttpClient { BaseAddress = new Uri(BaseUrl), Timeout = TimeSpan.FromSeconds(15) };
 

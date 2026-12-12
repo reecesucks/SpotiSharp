@@ -73,6 +73,7 @@ public class RadioAudiobookshelfConductor
 
         RememberLabels(radio);
         DiagnosticLog.Write($"[Radio] conducting {radio.Count} items from index {startIndex} ({Label(radio[startIndex].PlayUri)})");
+        PlaybackCommands.ReconnectIfNeverConnected();
 
         lock (_lock)
         {
@@ -297,7 +298,10 @@ public class RadioAudiobookshelfConductor
             // episode is finished.
             bool episodeFinished = active.IsFinalPodcastSegment && reachedSegmentEnd;
 
-            bool playWhenReady = AudiobookshelfPlaybackCommands.GetPlayWhenReady?.Invoke() ?? isPlaying;
+            // A call or nav prompt holding the episode back (audio focus) leaves playWhenReady true with
+            // the position frozen - counted as not-playing here so the stall watchdog doesn't reload it.
+            bool suppressed = AudiobookshelfPlaybackCommands.GetIsSuppressed?.Invoke() ?? false;
+            bool playWhenReady = (AudiobookshelfPlaybackCommands.GetPlayWhenReady?.Invoke() ?? isPlaying) && !suppressed;
             if (CheckAudiobookshelfStall(active, positionMs, reachedSegmentEnd, playWhenReady)) return;
 
             SaveAudiobookshelfProgress(active, isPlaying, positionMs, episodeFinished);
@@ -591,6 +595,7 @@ public class RadioAudiobookshelfConductor
         }
 
         DiagnosticLog.Write("[Radio] App Remote path unavailable, falling back to Web API");
+        PlaybackCommands.ReconnectIfNeverConnected();
         return IssueViaWebApi(item, SongRunFrom(item));
     }
 
