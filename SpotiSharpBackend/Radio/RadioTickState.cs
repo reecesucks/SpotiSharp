@@ -77,15 +77,20 @@ public sealed class RadioTickState
 
         if (state.CurrentItemUri == _queue[_activeIndex].PlayUri) return HandleActiveItem(state, nowUtc);
 
+        // Until Spotify has shown the item just started, a report that it's already further along the
+        // run is far more likely left over from before the play (starting a run flushes Spotify's
+        // queue with skip-nexts, and the last push from those can still be the newest snapshot right
+        // after) than a real move - following it jumped the radio ahead and then stopped it when the
+        // started song showed up (2026-11-30). Wait out the start grace before believing it.
         int aheadIndex = IndexAheadInActiveSongRun(state.CurrentItemUri);
-        if (aheadIndex >= 0) return MoveWithinRun(aheadIndex, state, nowUtc, $"Spotify moved ahead in the run to {state.CurrentItemUri}");
+        if (aheadIndex >= 0 && !AwaitingStart(nowUtc)) return MoveWithinRun(aheadIndex, state, nowUtc, $"Spotify moved ahead in the run to {state.CurrentItemUri}");
 
         if (!state.IsPlaying && state.ProgressMs == 0 && _lastObservedWasPlaying && IsEarlierInActiveSongRun(state.CurrentItemUri))
             return AdvancePastRun(nowUtc, $"Spotify is back on earlier run song {state.CurrentItemUri} paused at 0, so the run finished");
 
         if (!_startConfirmed)
         {
-            if (nowUtc < _startIssuedAtUtc.AddMilliseconds(RadioTuning.START_GRACE_MS)) return RadioTickResult.Nothing;
+            if (AwaitingStart(nowUtc)) return RadioTickResult.Nothing;
             return RetryOrSkipActive(state, nowUtc);
         }
 
@@ -223,6 +228,9 @@ public sealed class RadioTickState
 
         return RadioTickResult.Nothing;
     }
+
+    private bool AwaitingStart(DateTime nowUtc) =>
+        !_startConfirmed && nowUtc < _startIssuedAtUtc.AddMilliseconds(RadioTuning.START_GRACE_MS);
 
     private RadioTickResult MoveWithinRun(int runIndex, PlaybackSnapshot state, DateTime nowUtc, string reason)
     {

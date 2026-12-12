@@ -7,6 +7,10 @@ public class RadioAudiobookshelfConfig
 
     public Dictionary<string, BingeProgress> BingeShows { get; set; } = new Dictionary<string, BingeProgress>();
 
+    // Binges the listener switched off, kept so switching back on resumes where they were instead of
+    // re-guessing the position from server progress (which lands on episode #1 once old downloads are gone).
+    public Dictionary<string, BingeProgress> PausedBinges { get; set; } = new Dictionary<string, BingeProgress>();
+
     public Dictionary<string, RadioAudiobookshelfAlbumMode> AlbumModes { get; set; } = new Dictionary<string, RadioAudiobookshelfAlbumMode>();
 
     public List<string> EnabledPlaylistIds { get; set; } = new List<string>();

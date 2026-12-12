@@ -46,6 +46,7 @@ internal static class AudiobookshelfPlayer
         AudiobookshelfPlaybackCommands.GetDurationMs = () => InvokeOnMainThread(() => (int)Math.Max(_player?.Duration ?? 0, 0));
         AudiobookshelfPlaybackCommands.GetIsPlaying = () => InvokeOnMainThread(() => _player?.IsPlaying ?? false);
         AudiobookshelfPlaybackCommands.GetPlayWhenReady = () => InvokeOnMainThread(() => _player?.PlayWhenReady ?? false);
+        AudiobookshelfPlaybackCommands.GetIsSuppressed = () => InvokeOnMainThread(() => (_player?.PlaybackSuppressionReason ?? 0) != 0);
 
         // Deliberately NOT starting the foreground service here: Android 12+ refuses a foreground
         // service start with no active, user-initiated media session behind it, and starting it this
@@ -66,7 +67,21 @@ internal static class AudiobookshelfPlayer
         var context = global::Android.App.Application.Context;
         // Without this, the CPU can sleep mid-decode once the screen locks - episodes stream over
         // HTTP, so playback stalls until something (e.g. opening the app) wakes it back up.
-        _player = new ExoPlayerBuilder(context).SetWakeMode(C.WakeModeNetwork).Build();
+        // Audio focus and "becoming noisy" make this player follow Android's normal media rules:
+        // - headphones/Bluetooth disconnecting pauses it instead of carrying on out of the speaker;
+        // - another app (Spotify, a call, navigation) starting audio pauses it, so a podcast and
+        //   Spotify never play at once. A brief interruption (a call, a nav prompt) pauses and then
+        //   resumes by itself; speech content pauses rather than ducking, so no words are missed.
+        // Starting this player takes focus in turn, which pauses Spotify the same way.
+        var audioAttributes = new AudioAttributes.Builder()
+            .SetUsage(C.UsageMedia)
+            .SetContentType(C.AudioContentTypeSpeech)
+            .Build();
+        _player = new ExoPlayerBuilder(context)
+            .SetWakeMode(C.WakeModeNetwork)
+            .SetAudioAttributes(audioAttributes, true)
+            .SetHandleAudioBecomingNoisy(true)
+            .Build();
         return _player;
     }
 
@@ -77,8 +92,42 @@ internal static class AudiobookshelfPlayer
         if (_session != null) return _session;
 
         var context = global::Android.App.Application.Context;
-        _session = new MediaSession.Builder(context, EnsurePlayer()).Build();
+        // The session gets a logging wrapper rather than the player itself, so anything driven through
+        // the session (a headset or car button, the lock screen, another controller app) leaves a line
+        // in the log. SpotiSharp's own Play/Pause below talk to the player directly and aren't counted.
+        _session = new MediaSession.Builder(context, new ControllerLoggingPlayer(EnsurePlayer())).Build();
         return _session;
+    }
+
+    /// <summary>Logs play/pause arriving through the podcast player's MediaSession - that is, from
+    /// outside SpotiSharp: media buttons on headphones or a car adapter, the lock screen, and so on.</summary>
+    private sealed class ControllerLoggingPlayer : ForwardingPlayer
+    {
+        public ControllerLoggingPlayer(IPlayer player) : base(player) { }
+
+        public override void Play()
+        {
+            DiagnosticLog.Write($"[Buttons] podcast session told to play (was {DescribeState()})");
+            base.Play();
+        }
+
+        public override void Pause()
+        {
+            DiagnosticLog.Write($"[Buttons] podcast session told to pause (was {DescribeState()})");
+            base.Pause();
+        }
+
+        public override bool PlayWhenReady
+        {
+            get => base.PlayWhenReady;
+            set
+            {
+                DiagnosticLog.Write($"[Buttons] podcast session told to {(value ? "play" : "pause")} via playWhenReady (was {DescribeState()})");
+                base.PlayWhenReady = value;
+            }
+        }
+
+        private string DescribeState() => PlayWhenReady ? "playing" : "paused";
     }
 
     private static void EnsureServiceStarted()
@@ -165,6 +214,7 @@ internal static class AudiobookshelfPlayer
         // Normally already running by now (started on Radio's first tap this session), so this is
         // a no-op - but it's a cheap defensive retry in case the service was ever killed out from
         // under a live session, rather than resuming a player that's quietly lost its exemption.
+        DiagnosticLog.Write("[Audiobookshelf] play requested by SpotiSharp");
         EnsureServiceStarted();
         PlaybackCommands.Pause?.Invoke();
         if (MainThread.IsMainThread) _player?.Play();
@@ -174,6 +224,7 @@ internal static class AudiobookshelfPlayer
 
     private static void Pause()
     {
+        DiagnosticLog.Write("[Audiobookshelf] pause requested by SpotiSharp");
         if (MainThread.IsMainThread) _player?.Pause();
         else MainThread.BeginInvokeOnMainThread(() => _player?.Pause());
         AudiobookshelfPlaybackService.UpdateNotification();
@@ -199,10 +250,40 @@ internal static class AudiobookshelfPlayer
     /// forever with nothing to say why.</summary>
     private static void PollForError()
     {
-        var error = InvokeOnMainThread(() => _player?.PlayerError);
+        var (error, playWhenReady, suppression) = InvokeOnMainThread(() =>
+            (_player?.PlayerError, _player?.PlayWhenReady ?? false, _player?.PlaybackSuppressionReason ?? 0));
+
+        LogStateChange(playWhenReady, suppression);
+
         if (error == null || ReferenceEquals(error, _lastLoggedError)) return;
 
         _lastLoggedError = error;
         DiagnosticLog.Write($"[Audiobookshelf] ExoPlayer error for \"{CurrentInfo?.Title}\": {error.ErrorCodeName} - {error.Message}");
+    }
+
+    private static bool? _loggedPlayWhenReady;
+    private static int _loggedSuppression;
+
+    /// <summary>Logs every play/pause flip and every audio-focus hold of the podcast player, whatever
+    /// caused it (a button, a Bluetooth disconnect, another app taking audio, SpotiSharp itself), so the
+    /// lines either side say which. Polled every 2s, so a quick pause-and-resume can slip between.</summary>
+    private static void LogStateChange(bool playWhenReady, int suppression)
+    {
+        if (_player == null) return;
+
+        if (_loggedPlayWhenReady != playWhenReady)
+        {
+            if (_loggedPlayWhenReady != null)
+                DiagnosticLog.Write($"[Audiobookshelf] player is now {(playWhenReady ? "playing" : "paused")} (\"{CurrentInfo?.Title}\")");
+            _loggedPlayWhenReady = playWhenReady;
+        }
+
+        if (_loggedSuppression != suppression)
+        {
+            DiagnosticLog.Write(suppression == 0
+                ? "[Audiobookshelf] player no longer held back"
+                : $"[Audiobookshelf] player held back by Android (suppression reason {suppression}: 1 = another app or a call has the audio)");
+            _loggedSuppression = suppression;
+        }
     }
 }

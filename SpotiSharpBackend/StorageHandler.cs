@@ -140,5 +140,18 @@ public static class StorageHandler
         }
     }
 
+    // Limits the AudioBookshelf radio to episodes ShillSkip has finished processing.
+    private static bool _processedPodcastsOnly = true;
+
+    public static bool ProcessedPodcastsOnly
+    {
+        get { return _processedPodcastsOnly; }
+        set
+        {
+            _processedPodcastsOnly = value;
+            OnDataChange?.Invoke("processedPodcastsOnly", value ? "1" : "0");
+        }
+    }
+
     public static event DataChange OnDataChange;
 }

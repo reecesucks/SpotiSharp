@@ -13,13 +13,37 @@ public class AudiobookshelfPodcastsViewModel : BaseViewModel
 
     public ICommand PlayEpisodeCommand { get; }
     public ICommand ToggleDownloadCommand { get; }
+    public ICommand BingeFromHereCommand { get; }
+    public ICommand CancelEpisodeActionsCommand { get; }
 
     private AudiobookshelfEpisode? _nowPlaying;
+    private AudiobookshelfEpisode? _actionsEpisode;
 
     public AudiobookshelfPodcastsViewModel()
     {
         PlayEpisodeCommand = new Command<AudiobookshelfEpisode>(PlayEpisode);
         ToggleDownloadCommand = new Command<AudiobookshelfEpisode>(ToggleDownload);
+        BingeFromHereCommand = new Command<AudiobookshelfEpisode>(async episode =>
+        {
+            ClearEpisodeActions();
+            await BingeFromHereAsync(episode);
+        });
+        CancelEpisodeActionsCommand = new Command(ClearEpisodeActions);
+    }
+
+    /// <summary>Long-press on an episode row: shows its action buttons in place of the row, closing
+    /// any other row's buttons first so only one row is ever in that state.</summary>
+    internal void ShowEpisodeActions(AudiobookshelfEpisode episode)
+    {
+        ClearEpisodeActions();
+        episode.IsShowingActions = true;
+        _actionsEpisode = episode;
+    }
+
+    internal void ClearEpisodeActions()
+    {
+        if (_actionsEpisode != null) _actionsEpisode.IsShowingActions = false;
+        _actionsEpisode = null;
     }
 
     /// <summary>Long-press on an episode row ("Binge from here") - pins this exact episode as the
@@ -29,7 +53,17 @@ public class AudiobookshelfPodcastsViewModel : BaseViewModel
     {
         if (episode == null) return;
 
-        var binge = await RadioAudiobookshelfBingeAheadModel.CreateBingeFromEpisodeAsync(episode);
+        BingeProgress? binge;
+        try
+        {
+            binge = await RadioAudiobookshelfBingeAheadModel.CreateBingeFromEpisodeAsync(episode);
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write($"[Radio] binge pin failed for \"{episode.EpisodeName}\": {ex.Message}");
+            await Shell.Current.DisplayAlert("Binge not set", "Couldn't load this show's episode list from the server. Try again in a moment.", "OK");
+            return;
+        }
         if (binge == null) return;
         RadioAudiobookshelfConfigModel.SetBinge(episode.LibraryItemId, binge);
         DiagnosticLog.Write($"[Radio] binge pinned at \"{episode.EpisodeName}\" for show \"{episode.ShowName}\"");
@@ -39,8 +73,6 @@ public class AudiobookshelfPodcastsViewModel : BaseViewModel
         // Same reasoning for Radio's episode pick - otherwise it keeps offering the newest episode of
         // this show instead of the one just pinned until the next app login refreshes the cache.
         await AudiobookshelfPodcastsModel.RefreshBingeNextEpisodesAsync();
-
-        await Shell.Current.DisplayAlert("Binge set", $"Bingeing \"{episode.ShowName}\" from \"{episode.EpisodeName}\".", "OK");
     }
 
     /// <summary>Starts playing an episode and hands display/control over to the shared player bar —

@@ -141,6 +141,19 @@ public class PlayerBarViewModel : BaseViewModel
         Models.AudiobookshelfPlaybackCommands.SeekTo?.Invoke(targetMs);
     }
 
+    private const int SkipBackMs = 15_000;
+    private const int SkipForwardMs = 30_000;
+
+    /// <summary>The -15s / +30s buttons beside the podcast bar: a fixed jump whatever the episode
+    /// length, since on a multi-hour episode a finger-width of bar is minutes. Capped the same way a
+    /// drag is - forward no further than the current section's end, back no further than 0.</summary>
+    private void SkipBy(int deltaMs)
+    {
+        if (!IsPodcastSource) return;
+        var currentMs = Models.AudiobookshelfPlaybackCommands.GetPositionMs?.Invoke() ?? ProgressMs;
+        CommitSeekDrag(Math.Clamp(currentMs + deltaMs, 0, SeekMaxMs));
+    }
+
     private void UpdateProgress(int progressMs, int durationMs)
     {
         ProgressMs = progressMs;
@@ -283,6 +296,8 @@ public class PlayerBarViewModel : BaseViewModel
         RotationUp = new Command(() => ChangeRotationFunc(increase: true));
         RotationDown = new Command(() => ChangeRotationFunc(increase: false));
         ToggleSongLiked = new Command(ToggleSongLikedFunc);
+        SkipBack = new Command(() => SkipBy(-SkipBackMs));
+        SkipForward = new Command(() => SkipBy(SkipForwardMs));
         UiLoop.Instance.OnRefreshUi += RefreshPlayerValues;
 
         RestoreLastPlayed();
@@ -782,4 +797,6 @@ public class PlayerBarViewModel : BaseViewModel
     public ICommand RotationUp { private set; get; }
     public ICommand RotationDown { private set; get; }
     public ICommand ToggleSongLiked { private set; get; }
+    public ICommand SkipBack { private set; get; }
+    public ICommand SkipForward { private set; get; }
 }

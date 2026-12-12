@@ -43,5 +43,7 @@ public class BackendConnector
         StorageHandler.AudiobookshelfApiKey = await SecureStorage.Default.GetAsync("audiobookshelfApiKey") ?? string.Empty;
         if (string.IsNullOrEmpty(StorageHandler.AudiobookshelfApiKey)) StorageHandler.AudiobookshelfApiKey = DebugSecrets.AudiobookshelfApiKey;
         StorageHandler.UseAudiobookshelfPodcasts = await SecureStorage.Default.GetAsync("useAudiobookshelfPodcasts") == "1";
+        // On unless explicitly switched off.
+        StorageHandler.ProcessedPodcastsOnly = await SecureStorage.Default.GetAsync("processedPodcastsOnly") != "0";
     }
 }
