@@ -92,9 +92,19 @@
                                                    IsVisible="{Binding IsShowingActions, Converter={converters:BooleanConverter}}" />
                                             <VerticalStackLayout Grid.Column="1" Margin="10,0,0,0"
                                                                  IsVisible="{Binding IsShowingActions, Converter={converters:BooleanConverter}}">
-                                                <Label Text="{Binding EpisodeName}"
-                                                       FontSize="19"
-                                                       LineBreakMode="TailTruncation" />
+                                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                                    <Label Grid.Column="0"
+                                                           Text="{Binding EpisodeName}"
+                                                           FontSize="19"
+                                                           LineBreakMode="TailTruncation" />
+                                                    <Label Grid.Column="1"
+                                                           Text="{Binding UpNextLabel}"
+                                                           FontSize="12"
+                                                           FontAttributes="Bold"
+                                                           TextColor="{DynamicResource Primary}"
+                                                           VerticalOptions="Center"
+                                                           IsVisible="{Binding HasUpNextLabel}" />
+                                                </Grid>
                                                 <Label FontSize="16" TextColor="{DynamicResource TextSecondary}"
                                                        Text="{Binding ReleaseDate, StringFormat='{0:d}'}" />
                                             </VerticalStackLayout>
@@ -123,7 +133,7 @@
 
                                             <!-- revealed by a long press, replaces the row content - same pattern as the radio list -->
                                             <Grid Grid.Column="0" Grid.ColumnSpan="3"
-                                                  ColumnDefinitions="*,Auto"
+                                                  ColumnDefinitions="*,*,Auto"
                                                   ColumnSpacing="6"
                                                   HeightRequest="44"
                                                   IsVisible="{Binding IsShowingActions}">
@@ -142,6 +152,26 @@
                                                            VerticalOptions="Center" />
                                                 </Border>
                                                 <Border Grid.Column="1"
+                                                        BackgroundColor="{DynamicResource Primary}"
+                                                        StrokeShape="RoundRectangle 6"
+                                                        Stroke="Transparent">
+                                                    <Border.GestureRecognizers>
+                                                        <TapGestureRecognizer Command="{Binding BindingContext.NextOnRadioCommand, Source={x:Reference AudiobookshelfGroupedRoot}}"
+                                                                               CommandParameter="{Binding .}" />
+                                                    </Border.GestureRecognizers>
+                                                    <Label Text="Next on Radio"
+                                                           FontSize="14"
+                                                           TextColor="{DynamicResource OnPrimary}"
+                                                           HorizontalOptions="Center"
+                                                           VerticalOptions="Center">
+                                                        <Label.Triggers>
+                                                            <DataTrigger TargetType="Label" Binding="{Binding HasUpNextLabel}" Value="True">
+                                                                <Setter Property="Text" Value="Remove from next" />
+                                                            </DataTrigger>
+                                                        </Label.Triggers>
+                                                    </Label>
+                                                </Border>
+                                                <Border Grid.Column="2"
                                                         WidthRequest="64"
                                                         BackgroundColor="{DynamicResource Gray600}"
                                                         StrokeShape="RoundRectangle 6"

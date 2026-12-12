@@ -28,10 +28,9 @@ public class AudiobookshelfPodcastsPageViewModel : BaseViewModel
         get { return _currentPageIndex; }
         set
         {
-            if (SetProperty(ref _currentPageIndex, value) && value == 1)
-            {
-                FlatViewModel.EnsureLoaded();
-            }
+            if (!SetProperty(ref _currentPageIndex, value)) return;
+            if (value == 1) FlatViewModel.EnsureLoaded();
+            RefreshUpNextLabels();
         }
     }
 
@@ -43,6 +42,14 @@ public class AudiobookshelfPodcastsPageViewModel : BaseViewModel
 
         _showUnplayedOnly = RadioAudiobookshelfConfigModel.GetPodcastsPageUnplayedOnly();
         ToggleUnplayedOnly = new Command(ToggleUnplayedOnlyHandler);
+    }
+
+    /// <summary>Up next can change behind either list - marked on the other one, or used up by a radio
+    /// generation - so both are re-labelled whenever they come back into view.</summary>
+    internal void RefreshUpNextLabels()
+    {
+        GroupedViewModel.RefreshUpNextLabels();
+        FlatViewModel.RefreshUpNextLabels();
     }
 
     private void ToggleUnplayedOnlyHandler()

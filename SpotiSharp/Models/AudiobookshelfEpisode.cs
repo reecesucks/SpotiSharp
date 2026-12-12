@@ -85,7 +85,7 @@ public class AudiobookshelfEpisode : INotifyPropertyChanged, IPodcastEpisodeSour
         set { if (_downloadProgress == value) return; _downloadProgress = value; OnPropertyChanged(); }
     }
 
-    // The Podcasts page's long-press: swaps the row for its "Binge from here" / cancel buttons,
+    // The Podcasts page's long-press: swaps the row for its "Binge from here" / "Next on Radio" / cancel buttons,
     // the same way RadioAudiobookshelfItem.IsConfirmingRemove does on the radio list.
     private bool _isShowingActions;
     [JsonIgnore]
