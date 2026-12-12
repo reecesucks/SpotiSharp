@@ -101,8 +101,11 @@ public class AudiobookshelfShowGroupViewModel : BaseViewModel
         var source = FilteredEpisodes();
         int count = initial ? Math.Min(PAGE_SIZE, source.Count) : Math.Min(Episodes.Count + PAGE_SIZE, source.Count);
         Episodes = source.Take(count).ToList();
+        RefreshUpNextLabels();
         CanLoadMore = count < source.Count;
     }
+
+    internal void RefreshUpNextLabels() => RadioAudiobookshelfConfigModel.ApplyUpNextLabels(Episodes);
 
     // The Podcasts page's "Unplayed" toggle (RadioAudiobookshelfConfigModel.GetPodcastsPageUnplayedOnly)
     // is read live here rather than cached at construction - RefreshUnplayedFilter below is what

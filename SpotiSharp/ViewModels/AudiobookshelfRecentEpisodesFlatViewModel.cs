@@ -99,20 +99,7 @@ public class AudiobookshelfRecentEpisodesFlatViewModel : BaseViewModel
         RefreshUpNextLabels();
     }
 
-    private void RefreshUpNextLabels()
-    {
-        var upNext = RadioAudiobookshelfConfigModel.GetUpNext();
-        foreach (var episode in Episodes)
-        {
-            int at = -1;
-            for (int i = 0; i < upNext.Count; i++)
-            {
-                if (upNext[i].EpisodeId == episode.EpisodeId) at = i;
-            }
-
-            episode.UpNextLabel = at < 0 ? null : upNext.Count == 1 ? "Up next" : $"Up next {at + 1}";
-        }
-    }
+    internal void RefreshUpNextLabels() => RadioAudiobookshelfConfigModel.ApplyUpNextLabels(Episodes);
 
     private static bool AreEpisodesEqual(List<AudiobookshelfEpisode> current, List<AudiobookshelfEpisode> fetched)
     {

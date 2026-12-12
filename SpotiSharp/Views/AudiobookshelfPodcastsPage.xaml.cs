@@ -19,6 +19,7 @@ public partial class AudiobookshelfPodcastsPage : BasePage
         base.OnAppearing();
         KeypadManager.Instance.KeyPressed += OnKeyPressed;
         _viewModel.GroupedViewModel.EnsureLoaded();
+        _viewModel.RefreshUpNextLabels();
     }
 
     protected override void OnDisappearing()
