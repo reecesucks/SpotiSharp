@@ -83,6 +83,8 @@ public static class AudiobookshelfPodcastsModel
 
             var progressByShowAndEpisode = progress.ToDictionary(p => (p.LibraryItemId, p.EpisodeId ?? string.Empty));
 
+            var previous = GetDiskCachedBingeNextEpisodes();
+
             foreach (var showId in bingeShowIds)
             {
                 try
@@ -93,6 +95,13 @@ public static class AudiobookshelfPodcastsModel
                 catch (Exception ex)
                 {
                     DiagnosticLog.Write($"[Audiobookshelf] binge-next lookup failed for {showId}: {ex.Message}");
+
+                    // A failed lookup (a 502 on 2026-12-13) says nothing about the show, so keep its
+                    // last good pick rather than saving over it with nothing. Unless the binge has
+                    // since been moved, which would make that pick the wrong episode.
+                    var anchorGuid = RadioAudiobookshelfConfigModel.GetBinge(showId)?.AnchorGuid;
+                    if (previous.TryGetValue(showId, out var cached) && (string.IsNullOrEmpty(anchorGuid) || cached.Guid == anchorGuid))
+                        result[showId] = cached;
                 }
             }
         }

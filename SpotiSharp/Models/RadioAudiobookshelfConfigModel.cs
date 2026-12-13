@@ -141,6 +141,17 @@ public static class RadioAudiobookshelfConfigModel
         Save();
     }
 
+    /// <summary>Sets each row's "Up next" marker from where it sits in up next, if it's there at all.</summary>
+    internal static void ApplyUpNextLabels(IEnumerable<AudiobookshelfEpisode> episodes)
+    {
+        var upNext = Config.UpNextEpisodes;
+        foreach (var episode in episodes)
+        {
+            int at = upNext.FindIndex(picked => picked.EpisodeId == episode.EpisodeId);
+            episode.UpNextLabel = at < 0 ? null : upNext.Count == 1 ? "Up next" : $"Up next {at + 1}";
+        }
+    }
+
     internal static void ClearUpNext()
     {
         if (Config.UpNextEpisodes.Count == 0) return;

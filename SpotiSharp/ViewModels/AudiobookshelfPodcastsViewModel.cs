@@ -15,6 +15,7 @@ public class AudiobookshelfPodcastsViewModel : BaseViewModel
     public ICommand ToggleDownloadCommand { get; }
     public ICommand BingeFromHereCommand { get; }
     public ICommand CancelEpisodeActionsCommand { get; }
+    public ICommand NextOnRadioCommand { get; }
 
     private AudiobookshelfEpisode? _nowPlaying;
     private AudiobookshelfEpisode? _actionsEpisode;
@@ -29,6 +30,30 @@ public class AudiobookshelfPodcastsViewModel : BaseViewModel
             await BingeFromHereAsync(episode);
         });
         CancelEpisodeActionsCommand = new Command(ClearEpisodeActions);
+        NextOnRadioCommand = new Command<AudiobookshelfEpisode>(episode =>
+        {
+            ClearEpisodeActions();
+            ToggleNextOnRadio(episode);
+        });
+    }
+
+    /// <summary>Long-press "Next on radio" - puts the episode at the end of up next, so the next
+    /// generation leads with it after any already there. A second tap takes it out again.</summary>
+    private void ToggleNextOnRadio(AudiobookshelfEpisode? episode)
+    {
+        if (episode == null) return;
+
+        // This page's rows come straight from AudioBookshelf, without ShillSkip's splice points and
+        // music breaks. The radio's own cached copy has them, so queue that one when there is one.
+        var cached = AudiobookshelfPodcastsModel.GetDiskCachedEpisodes()?.FirstOrDefault(candidate => candidate.EpisodeId == episode.EpisodeId);
+        RadioAudiobookshelfConfigModel.ToggleUpNext(cached ?? episode);
+        DiagnosticLog.Write($"[Audiobookshelf] up next toggled for \"{episode.EpisodeName}\": {RadioAudiobookshelfConfigModel.GetUpNext().Count} picked");
+        RefreshUpNextLabels();
+    }
+
+    internal void RefreshUpNextLabels()
+    {
+        foreach (var group in ShowGroups) group.RefreshUpNextLabels();
     }
 
     /// <summary>Long-press on an episode row: shows its action buttons in place of the row, closing
